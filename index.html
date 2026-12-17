@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tape-taupe · exécutions</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9; --surface: #ffffff; --text: #191919; --text2: #666666;
+    --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
+    --series: #257de0; --good: #0aac23; --critical: #dc3c3d; --warning: #fbb315;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0b0b0b; --surface: #191919; --text: #efefef; --text2: #9c9c9c;
+      --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
+      --series: #338ced;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; }
+  #etat { color: var(--text2); display: flex; align-items: center; gap: 6px; }
+  #etat i { width: 8px; height: 8px; border-radius: 50%; background: var(--good); display: inline-block; }
+  #etat.ko i { background: var(--critical); }
+  .tuiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .carte { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .tuile .lib { color: var(--text2); font-size: 12px; }
+  .tuile .val { font-size: 26px; font-weight: 600; margin-top: 2px; }
+  .tuile .sous { color: var(--text2); font-size: 12px; }
+  .barre { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .barre h2 { font-size: 15px; margin: 0; }
+  .barre p { margin: 0; color: var(--text2); font-size: 12px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { font: inherit; color: var(--text2); background: none; border: 0; padding: 6px 12px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: var(--series); color: #fff; }
+  #graphe { position: relative; }
+  svg { display: block; width: 100%; }
+  svg text { fill: var(--text2); font-size: 11px; font-variant-numeric: tabular-nums; }
+  #bulle { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border);
+           border-radius: 8px; padding: 6px 10px; font-size: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.15);
+           white-space: nowrap; display: none; z-index: 2; }
+  #bulle b { font-size: 14px; }
+  #bulle div { color: var(--text2); }
+  .vide { color: var(--text2); text-align: center; padding: 60px 16px; }
+  .table { margin-top: 12px; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th { color: var(--text2); font-weight: 500; font-size: 12px; }
+  td.n, th.n { text-align: right; }
+  .st::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--text2); }
+  .st.ok::before { background: var(--good); }
+  .st.erreur::before { background: var(--critical); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Tape-taupe · exécutions</h1>
+    <span id="etat"><i></i><span>Chargement…</span></span>
+  </header>
+
+  <section class="tuiles" id="tuiles"></section>
+
+  <section class="carte">
+    <div class="barre">
+      <div><h2 id="titre"></h2><p id="soustitre"></p></div>
+      <div class="seg" role="group" aria-label="Vue">
+        <button data-vue="chrono" aria-pressed="true">Chronologique</button>
+        <button data-vue="densite" aria-pressed="false">Densité de score</button>
+      </div>
+    </div>
+    <div id="graphe"><div id="bulle"></div><div id="svg"></div></div>
+  </section>
+
+  <section class="carte table">
+    <div class="barre"><h2>Dernières exécutions</h2><p id="nbtable"></p></div>
+    <table>
+      <thead><tr><th>Date</th><th>Nom</th><th>Statut</th><th class="n">Score</th><th class="n">Rang</th>
+        <th class="n">Taupes (bonnes)</th><th class="n">Réaction moy.</th><th class="n">Durée</th><th>Lot</th><th>Partie</th></tr></thead>
+      <tbody id="lignes"></tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+const SOURCE = "data/runs.jsonl";
+const PERIODE_MS = 3000;
+const NS = "http://www.w3.org/2000/svg";
+let runs = [], vue = location.hash === "#densite" ? "densite" : "chrono", signature = "";
+// Une partie compte dans les graphiques si elle a un score et que son envoi n'a pas échoué
+const estNotee = r => typeof r.score === "number" && r.statut !== "erreur";
+
+const $ = id => document.getElementById(id);
+const fmtDate = d => d.toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const fmtCourt = d => d.toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const fmtNb = (x, d = 0) => x == null ? "–" : x.toLocaleString("fr-FR", { maximumFractionDigits: d });
+
+function el(nom, attrs = {}, texte) {
+  const e = document.createElementNS(NS, nom);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (texte != null) e.textContent = texte;
+  return e;
+}
+
+function graduations(min, max, n) {
+  if (min === max) { min -= 1; max += 1; }
+  const brut = (max - min) / n, mag = 10 ** Math.floor(Math.log10(brut)), r = brut / mag;
+  const pas = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag;
+  const bas = Math.floor(min / pas) * pas, haut = Math.ceil(max / pas) * pas, t = [];
+  for (let v = bas; v <= haut + pas / 2; v += pas) t.push(Math.round(v * 1e6) / 1e6);
+  return { bas, haut, pas, t };
+}
+
+async function charger() {
+  try {
+    const rep = await fetch(SOURCE + "?t=" + Date.now(), { cache: "no-store" });
+    if (rep.status === 404) { maj("", true); return; }
+    if (!rep.ok) throw new Error("HTTP " + rep.status);
+    maj(await rep.text(), true);
+  } catch (e) {
+    $("etat").className = "ko";
+    $("etat").lastElementChild.textContent = location.protocol === "file:"
+      ? "Ouvre le dashboard avec « python dashboard.py » (lecture des données impossible en file://)"
+      : "Données inaccessibles (" + e.message + ")";
+  }
+}
+
+function maj(texte) {
+  $("etat").className = "";
+  if (texte !== signature) {
+    signature = texte;
+    runs = texte.split("\n").filter(l => l.trim()).map(l => { try { return JSON.parse(l); } catch { return null; } })
+      .filter(Boolean).map(r => ({ ...r, date: new Date(r.date_utc || r.timestamp * 1000) }))
+      .sort((a, b) => a.date - b.date);
+    dessiner();
+  }
+  $("etat").lastElementChild.textContent =
+    `En direct · ${runs.length} exécution${runs.length > 1 ? "s" : ""} · mis à jour à ${new Date().toLocaleTimeString("fr-FR")}`;
+}
+
+function dessiner() { tuiles(); graphe(); table(); }
+
+function tuiles() {
+  const notes = runs.filter(estNotee);
+  const scores = notes.map(r => r.score);
+  const envoyes = runs.filter(r => r.statut === "ok").length;
+  const tentes = runs.filter(r => r.statut !== "non_envoye").length;
+  const dernier = runs[runs.length - 1];
+  const moy = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
+  const data = [
+    ["Exécutions", fmtNb(runs.length), new Set(runs.map(r => r.lot_id).filter(Boolean)).size + " lot(s) parallèle(s)"],
+    ["Meilleur score", fmtNb(scores.length ? Math.max(...scores) : null), "minimum " + fmtNb(scores.length ? Math.min(...scores) : null)],
+    ["Score moyen", fmtNb(moy, 1), scores.length + " partie(s) notée(s)"],
+    ["Scores envoyés", tentes ? fmtNb(100 * envoyes / tentes) + " %" : "–", `${envoyes} sur ${tentes} tentative(s)`],
+    ["Dernière exécution", dernier ? fmtNb(dernier.score) : "–", dernier ? fmtDate(dernier.date) : "aucune"],
+  ];
+  const zone = $("tuiles");
+  zone.replaceChildren(...data.map(([lib, val, sous]) => {
+    const d = document.createElement("div");
+    d.className = "carte tuile";
+    for (const [c, t] of [["lib", lib], ["val", val], ["sous", sous]]) {
+      const x = document.createElement("div"); x.className = c; x.textContent = t; d.append(x);
+    }
+    return d;
+  }));
+}
+
+function bulle(html, x, y) {
+  const b = $("bulle");
+  if (!html) { b.style.display = "none"; return; }
+  b.replaceChildren(...html);
+  b.style.display = "block";
+  const L = $("graphe").clientWidth, l = b.offsetWidth;
+  b.style.left = Math.max(0, Math.min(L - l, x + 12)) + "px";
+  b.style.top = Math.max(0, y - b.offsetHeight - 10) + "px";
+}
+function ligneBulle(fort, ...autres) {
+  const b = document.createElement("b"); b.textContent = fort;
+  return [b, ...autres.filter(Boolean).map(t => { const d = document.createElement("div"); d.textContent = t; return d; })];
+}
+
+function graphe() {
+  const zone = $("svg"), notes = runs.filter(estNotee);
+  bulle(null);
+  $("titre").textContent = vue === "chrono" ? "Score par exécution" : "Répartition des scores";
+  $("soustitre").textContent = vue === "chrono"
+    ? "Chaque point est une partie (hors envois en erreur), dans l'ordre chronologique"
+    : "Nombre de parties par tranche de score (hors envois en erreur)";
+  if (!notes.length) {
+    const v = document.createElement("div"); v.className = "vide";
+    v.textContent = "Aucune partie enregistrée pour l'instant. Lance « python tape_taupe.py » ou « python parallele.py ».";
+    zone.replaceChildren(v); return;
+  }
+  const W = Math.max(320, zone.clientWidth), H = 340, m = { g: 52, d: 16, h: 14, b: 40 };
+  const lw = W - m.g - m.d, lh = H - m.h - m.b;
+  const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img" });
+  const axeY = (g, y, titre) => {
+    for (const v of g.t) {
+      svg.append(el("line", { x1: m.g, x2: W - m.d, y1: y(v), y2: y(v), stroke: "var(--grid)" }));
+      svg.append(el("text", { x: m.g - 8, y: y(v) + 4, "text-anchor": "end" }, fmtNb(v)));
+    }
+    svg.append(el("text", { x: 12, y: m.h + lh / 2, "text-anchor": "middle", transform: `rotate(-90 12 ${m.h + lh / 2})` }, titre));
+  };
+
+  if (vue === "chrono") {
+    const sc = notes.map(r => r.score), g = graduations(Math.min(...sc), Math.max(...sc), 5);
+    const x = i => m.g + (notes.length === 1 ? lw / 2 : 8 + i / (notes.length - 1) * (lw - 16));
+    const y = v => m.h + lh - (v - g.bas) / (g.haut - g.bas) * lh;
+    axeY(g, y, "Score");
+    svg.append(el("line", { x1: m.g, x2: W - m.d, y1: m.h + lh, y2: m.h + lh, stroke: "var(--axis)" }));
+    const nbT = Math.min(notes.length, Math.max(2, Math.floor(lw / 130)));
+    const vus = new Set();
+    for (let k = 0; k < nbT; k++) {
+      const i = nbT === 1 ? 0 : Math.round(k * (notes.length - 1) / (nbT - 1));
+      if (vus.has(i)) continue; vus.add(i);
+      svg.append(el("text", { x: x(i), y: H - m.b + 18, "text-anchor": k === 0 ? "start" : k === nbT - 1 ? "end" : "middle" }, fmtCourt(notes[i].date)));
+    }
+    svg.append(el("text", { x: m.g + lw / 2, y: H - 4, "text-anchor": "middle" }, "Date d'exécution (ordre chronologique)"));
+    const r = notes.length > 400 ? 2.5 : notes.length > 120 ? 3.5 : 4.5;
+    const pts = notes.map((n, i) => {
+      const c = el("circle", { cx: x(i), cy: y(n.score), r, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": r > 3 ? 2 : 1 });
+      svg.append(c); return c;
+    });
+    let actif = -1;
+    const cible = el("rect", { x: m.g, y: m.h, width: lw, height: lh, fill: "transparent" });
+    svg.append(cible);
+    cible.addEventListener("mousemove", ev => {
+      const b = svg.getBoundingClientRect(), px = (ev.clientX - b.left) * W / b.width, py = (ev.clientY - b.top) * H / b.height;
+      let best = -1, dm = Infinity;
+      notes.forEach((n, i) => { const d = (x(i) - px) ** 2 + (y(n.score) - py) ** 2; if (d < dm) { dm = d; best = i; } });
+      if (actif >= 0) pts[actif].setAttribute("r", r);
+      actif = best; pts[best].setAttribute("r", r + 2);
+      const n = notes[best];
+      bulle(ligneBulle(fmtNb(n.score) + " points", fmtDate(n.date), n.nom,
+        n.nb_taupes != null ? `${n.nb_bonnes} bonnes taupes sur ${n.nb_taupes}` : "", n.rang ? "rang " + n.rang : "", n.lot_id),
+        x(best) * b.width / W, y(n.score) * b.height / H);
+    });
+    cible.addEventListener("mouseleave", () => { if (actif >= 0) pts[actif].setAttribute("r", r); actif = -1; bulle(null); });
+  } else {
+    const sc = notes.map(r => r.score), min = Math.min(...sc), max = Math.max(...sc);
+    const pas = Math.max(1, Math.round(graduations(min, max, 24).pas));
+    const bas = Math.floor(min / pas) * pas, nb = Math.floor((max - bas) / pas) + 1;
+    const classes = Array.from({ length: nb }, (_, i) => ({ de: bas + i * pas, n: 0 }));
+    for (const s of sc) classes[Math.floor((s - bas) / pas)].n++;
+    const g = graduations(0, Math.max(...classes.map(c => c.n)), 5);
+    g.t = g.t.filter(v => Number.isInteger(v));
+    const y = v => m.h + lh - v / g.haut * lh;
+    const lb = lw / nb, x = i => m.g + i * lb;
+    const nomClasse = c => pas === 1 ? fmtNb(c.de) : `${fmtNb(c.de)} à ${fmtNb(c.de + pas - 1)}`;
+    axeY(g, y, "Nombre de parties");
+    const saut = Math.ceil(nb / Math.max(1, Math.floor(lw / 70)));
+    classes.forEach((c, i) => {
+      if (i % saut === 0) svg.append(el("text", { x: x(i) + lb / 2, y: H - m.b + 18, "text-anchor": "middle" }, fmtNb(c.de)));
+      if (c.n) {
+        const x0 = x(i) + 1, x1 = x(i) + lb - 1, y0 = y(c.n), yb = m.h + lh, rr = Math.min(4, (x1 - x0) / 2, yb - y0);
+        const barre = el("path", { fill: "var(--series)",
+          d: `M${x0},${yb}V${y0 + rr}Q${x0},${y0} ${x0 + rr},${y0}H${x1 - rr}Q${x1},${y0} ${x1},${y0 + rr}V${yb}Z` });
+        svg.append(barre);
+        c.barre = barre;
+      }
+      const zoneSurvol = el("rect", { x: x(i), y: m.h, width: lb, height: lh, fill: "transparent" });
+      zoneSurvol.addEventListener("mousemove", () => {
+        if (c.barre) c.barre.setAttribute("opacity", 0.75);
+        const b = svg.getBoundingClientRect();
+        bulle(ligneBulle(`${fmtNb(c.n)} partie${c.n > 1 ? "s" : ""}`, "score " + nomClasse(c),
+          fmtNb(100 * c.n / sc.length, 1) + " % des parties"), (x(i) + lb / 2) * b.width / W, y(c.n) * b.height / H);
+      });
+      zoneSurvol.addEventListener("mouseleave", () => { if (c.barre) c.barre.setAttribute("opacity", 1); bulle(null); });
+      svg.append(zoneSurvol);
+    });
+    svg.append(el("line", { x1: m.g, x2: W - m.d, y1: m.h + lh, y2: m.h + lh, stroke: "var(--axis)" }));
+    svg.append(el("text", { x: m.g + lw / 2, y: H - 4, "text-anchor": "middle" }, "Score" + (pas > 1 ? ` (tranches de ${fmtNb(pas)})` : "")));
+  }
+  zone.replaceChildren(svg);
+}
+
+function table() {
+  const MAX = 200, recents = runs.slice(-MAX).reverse();
+  $("nbtable").textContent = runs.length > MAX ? `${MAX} plus récentes sur ${runs.length}` : "";
+  const libelle = { ok: "envoyé", erreur: "erreur", non_envoye: "non envoyé" };
+  $("lignes").replaceChildren(...recents.map(r => {
+    const tr = document.createElement("tr");
+    const cellules = [
+      [fmtDate(r.date)], [r.nom ?? ""],
+      [(libelle[r.statut] ?? r.statut) + (r.erreur ? ` (${r.erreur.etape}${r.erreur.http_status ? " " + r.erreur.http_status : ""})` : ""), "st " + r.statut],
+      [fmtNb(r.score), "n"], [fmtNb(r.rang), "n"],
+      [r.nb_taupes != null ? `${r.nb_taupes} (${r.nb_bonnes})` : "–", "n"],
+      [r.reaction_moy_ms != null ? fmtNb(r.reaction_moy_ms) + " ms" : "–", "n"],
+      [r.duree_totale_s != null ? fmtNb(r.duree_totale_s, 1) + " s" : "–", "n"],
+      [r.lot_id ? r.lot_id + " #" + r.worker : "–"], [r.partie_id ?? "–"],
+    ];
+    for (const [t, c] of cellules) { const td = document.createElement("td"); td.textContent = t; if (c) td.className = c; tr.append(td); }
+    if (r.erreur) tr.title = r.erreur.message || "";
+    return tr;
+  }));
+}
+
+document.querySelectorAll(".seg button").forEach(b => b.addEventListener("click", () => {
+  vue = b.dataset.vue;
+  history.replaceState(null, "", vue === "densite" ? "#densite" : location.pathname);
+  boutons();
+  graphe();
+}));
+function boutons() { document.querySelectorAll(".seg button").forEach(x => x.setAttribute("aria-pressed", x.dataset.vue === vue)); }
+boutons();
+let attente;
+window.addEventListener("resize", () => { clearTimeout(attente); attente = setTimeout(graphe, 150); });
+charger();
+setInterval(charger, PERIODE_MS);
+</script>
+</body>
+</html>
