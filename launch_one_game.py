@@ -200,8 +200,10 @@ def jouer(nom=NOM, envoyer=ENVOYER, score_cible=SCORE_CIBLE, lot_id=None, worker
         suffixe_id = re.sub(r"[^A-Za-z0-9_-]", "", str(partie["id"]))[:40]
         if suffixe_id:
             run["run_id"] += "_" + suffixe_id
-        log(f"Partie {partie['id']} : {len(moles)} taupes, {bonnes} bonnes, score parfait = {bonnes * POINTS_BONNE}, "
-            f"score vise = {'parfait' if score_cible is None else score_cible}, score joue = {score}")
+        log(
+            f"Partie {partie['id']} : {len(moles)} taupes, {bonnes} bonnes, score parfait = {bonnes * POINTS_BONNE}, "
+            f"score vise = {'parfait' if score_cible is None else score_cible}, score joue = {score}"
+        )
         if verbeux and worker is None:
             print("\nPOST", BASE_URL + "/api/scores")
             print(json.dumps(payload, ensure_ascii=False, indent=2))
