@@ -1,27 +1,37 @@
 # tape-taupe-mariage
 
-Joue automatiquement la partie parfaite du jeu de tape-taupe et envoie le score.
+Joue automatiquement une partie du jeu de tape-taupe et envoie le score.
 Python 3, bibliothèque standard uniquement.
 
 ## Utilisation
 
 ```bash
-python tape_taupe.py            # une partie
-python parallele.py -n 10 -s 5  # 10 parties, 5 en même temps
-python dashboard.py             # dashboard en direct sur http://127.0.0.1:8000
+python launch_one_game.py                       # une partie parfaite
+python launch_one_game.py --score 250           # une partie à 250 points
+python launch_multiple_games.py -n 10 -s 5      # 10 parties, 5 en même temps
+python launch_multiple_games.py -n 10 --score 250
 ```
 
-Options de `parallele.py` : `-n` nombre de parties, `-s` parties simultanées,
-`-d` secondes entre deux départs, `--nom`, `--numeroter`, `--sans-envoi`.
+Le score visé se règle avec `--score` ou la constante `SCORE_CIBLE` de
+`launch_one_game.py` (`None` = partie parfaite). Le score réellement joué est le
+plus proche possible de la cible, plafonné au score parfait de la partie.
+
+Autres options : `--nom`, `--sans-envoi`, et pour `launch_multiple_games.py`
+`-n` nombre de parties, `-s` parties simultanées, `-d` secondes entre deux
+départs, `--numeroter`.
+
+## Dashboard
+
+Ouvrir `dashboard.html` (double-clic). Il se met à jour toutes les 3 secondes et
+propose une vue chronologique et une vue par densité de score.
 
 ## Données
 
 Chaque exécution, réussie ou non, est enregistrée dans `data/` :
 
 - `data/runs.jsonl` : une ligne résumée par exécution (date, nom, statut, score,
-  rang, nombre de taupes, temps de réaction, latences, paramètres, erreur éventuelle).
+  score visé, rang, nombre de taupes, temps de réaction, latences, paramètres,
+  erreur éventuelle).
 - `data/runs/<run_id>.json` : le détail complet (taupes reçues, coups envoyés,
   payload, réponses du serveur, top 10 au moment de l'envoi).
-
-Le dashboard (`index.html`) relit `data/runs.jsonl` toutes les 3 secondes et
-propose une vue chronologique et une vue par densité de score.
+- `data/runs.js` : copie locale du journal pour le dashboard (non versionnée).

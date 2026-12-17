@@ -81,7 +81,7 @@
   <section class="carte table">
     <div class="barre"><h2>Dernières exécutions</h2><p id="nbtable"></p></div>
     <table>
-      <thead><tr><th>Date</th><th>Nom</th><th>Statut</th><th class="n">Score</th><th class="n">Rang</th>
+      <thead><tr><th>Date</th><th>Nom</th><th>Statut</th><th class="n">Score</th><th class="n">Visé</th><th class="n">Rang</th>
         <th class="n">Taupes (bonnes)</th><th class="n">Réaction moy.</th><th class="n">Durée</th><th>Lot</th><th>Partie</th></tr></thead>
       <tbody id="lignes"></tbody>
     </table>
@@ -89,7 +89,7 @@
 </main>
 
 <script>
-const SOURCE = "data/runs.jsonl";
+const SOURCE = "data/runs.jsonl", SOURCE_JS = "data/runs.js";
 const PERIODE_MS = 3000;
 const NS = "http://www.w3.org/2000/svg";
 let runs = [], vue = location.hash === "#densite" ? "densite" : "chrono", signature = "";
@@ -109,7 +109,7 @@ function el(nom, attrs = {}, texte) {
 }
 
 function graduations(min, max, n) {
-  if (min === max) { min -= 1; max += 1; }
+  if (min === max) { min -= 5; max += 5; }
   const brut = (max - min) / n, mag = 10 ** Math.floor(Math.log10(brut)), r = brut / mag;
   const pas = (r < 1.5 ? 1 : r < 3 ? 2 : r < 7 ? 5 : 10) * mag;
   const bas = Math.floor(min / pas) * pas, haut = Math.ceil(max / pas) * pas, t = [];
@@ -117,17 +117,26 @@ function graduations(min, max, n) {
   return { bas, haut, pas, t };
 }
 
+// En http(s) on lit le journal .jsonl ; en double-clic (file://) le navigateur
+// l'interdit, on recharge donc sa copie data/runs.js qui appelle window.__RUNS__.
+window.__RUNS__ = texte => maj(texte);
 async function charger() {
+  if (location.protocol === "file:") {
+    const s = document.createElement("script");
+    s.src = SOURCE_JS + "?t=" + Date.now();
+    s.onload = () => s.remove();
+    s.onerror = () => { s.remove(); maj(""); };
+    document.head.append(s);
+    return;
+  }
   try {
     const rep = await fetch(SOURCE + "?t=" + Date.now(), { cache: "no-store" });
-    if (rep.status === 404) { maj("", true); return; }
+    if (rep.status === 404) { maj(""); return; }
     if (!rep.ok) throw new Error("HTTP " + rep.status);
-    maj(await rep.text(), true);
+    maj(await rep.text());
   } catch (e) {
     $("etat").className = "ko";
-    $("etat").lastElementChild.textContent = location.protocol === "file:"
-      ? "Ouvre le dashboard avec « python dashboard.py » (lecture des données impossible en file://)"
-      : "Données inaccessibles (" + e.message + ")";
+    $("etat").lastElementChild.textContent = "Données inaccessibles (" + e.message + ")";
   }
 }
 
@@ -194,7 +203,7 @@ function graphe() {
     : "Nombre de parties par tranche de score (hors envois en erreur)";
   if (!notes.length) {
     const v = document.createElement("div"); v.className = "vide";
-    v.textContent = "Aucune partie enregistrée pour l'instant. Lance « python tape_taupe.py » ou « python parallele.py ».";
+    v.textContent = "Aucune partie enregistrée pour l'instant. Lance « python launch_one_game.py » ou « python launch_multiple_games.py ».";
     zone.replaceChildren(v); return;
   }
   const W = Math.max(320, zone.clientWidth), H = 340, m = { g: 52, d: 16, h: 14, b: 40 };
@@ -237,7 +246,7 @@ function graphe() {
       if (actif >= 0) pts[actif].setAttribute("r", r);
       actif = best; pts[best].setAttribute("r", r + 2);
       const n = notes[best];
-      bulle(ligneBulle(fmtNb(n.score) + " points", fmtDate(n.date), n.nom,
+      bulle(ligneBulle(fmtNb(n.score) + " points", fmtDate(n.date), n.nom, n.score_cible != null ? "score visé : " + fmtNb(n.score_cible) : "",
         n.nb_taupes != null ? `${n.nb_bonnes} bonnes taupes sur ${n.nb_taupes}` : "", n.rang ? "rang " + n.rang : "", n.lot_id),
         x(best) * b.width / W, y(n.score) * b.height / H);
     });
@@ -289,7 +298,7 @@ function table() {
     const cellules = [
       [fmtDate(r.date)], [r.nom ?? ""],
       [(libelle[r.statut] ?? r.statut) + (r.erreur ? ` (${r.erreur.etape}${r.erreur.http_status ? " " + r.erreur.http_status : ""})` : ""), "st " + r.statut],
-      [fmtNb(r.score), "n"], [fmtNb(r.rang), "n"],
+      [fmtNb(r.score), "n"], [r.score_cible == null ? "parfait" : fmtNb(r.score_cible), "n"], [fmtNb(r.rang), "n"],
       [r.nb_taupes != null ? `${r.nb_taupes} (${r.nb_bonnes})` : "–", "n"],
       [r.reaction_moy_ms != null ? fmtNb(r.reaction_moy_ms) + " ms" : "–", "n"],
       [r.duree_totale_s != null ? fmtNb(r.duree_totale_s, 1) + " s" : "–", "n"],

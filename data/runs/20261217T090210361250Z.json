@@ -1,0 +1,30 @@
+{
+  "run_id": "20261217T090210361250Z",
+  "lot_id": null,
+  "worker": null,
+  "date_utc": "2026-12-17T09:02:10.361+00:00",
+  "date_locale": "2026-12-17T10:02:10.361+01:00",
+  "timestamp": 1797498130.36125,
+  "nom": "Le coloc pa en folie",
+  "statut": "erreur",
+  "erreur": {
+    "etape": "start",
+    "type": "URLError",
+    "message": "<urlopen error unknown url type: https>"
+  },
+  "base_url": "https://mariage.appelio.eu",
+  "parametres": {
+    "type_bonne_taupe": 1,
+    "points_bonne": 10,
+    "points_mauvaise": -15,
+    "reaction_ms": [
+      180,
+      320
+    ],
+    "marge_fin_ms": 40,
+    "attendre_temps_reel": false,
+    "delai_apres_fin_ms": 1500,
+    "envoyer": true
+  },
+  "duree_totale_s": 0.0
+}
