@@ -36,5 +36,42 @@ Chaque exécution, réussie ou non, est enregistrée dans `data/` :
   score visé, rang, nombre de taupes, temps de réaction, latences, paramètres,
   erreur éventuelle).
 - `data/runs/<run_id>.json` : le détail complet (taupes reçues, coups envoyés,
-  payload, réponses du serveur, top 10 au moment de l'envoi).
+  payload, réponses du serveur, top 10 au moment de l'envoi). Non versionné
+  (plus de 160 Mo pour 10 000 parties) : ces fichiers restent en local.
 - `data/runs.js` : copie locale du journal pour le dashboard (non versionnée).
+
+## Résultats sur 10 000 parties
+
+Lot `lot_20261217_132338`, du 17/12/2026 13h23 au 19/12/2026 07h11, parties
+parfaites (sans score cible) et sans envoi du score.
+
+| | |
+|---|---|
+| Parties lancées | 10 000 |
+| Parties jouées | 9 992 (100 % au score parfait) |
+| Erreurs | 8 (5 `URLError`, 3 `HTTPError`) |
+| Score moyen | 415,8 (écart-type 23,9) |
+| Score médian | 410 |
+| Score min / max | 380 / 460 |
+
+Le score parfait dépend uniquement de la partie tirée par le serveur : 10 points
+par bonne taupe, soit entre 38 et 46 bonnes taupes. Les autres chiffres :
+78 à 87 taupes par partie (82,8 en moyenne), 33 à 48 mauvaises taupes, durée de
+partie de 45 s.
+
+Répartition des scores parfaits :
+
+| Score | Parties | Part |
+|---:|---:|---:|
+| 460 | 626 | 6,3 % |
+| 450 | 838 | 8,4 % |
+| 440 | 985 | 9,9 % |
+| 430 | 1 173 | 11,7 % |
+| 420 | 1 318 | 13,2 % |
+| 410 | 1 289 | 12,9 % |
+| 400 | 1 350 | 13,5 % |
+| 390 | 1 282 | 12,8 % |
+| 380 | 1 131 | 11,3 % |
+
+Un score de 460, le maximum observé, ne sort donc que dans environ une partie
+sur 16.

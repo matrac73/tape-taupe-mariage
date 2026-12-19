@@ -9,14 +9,14 @@
     color-scheme: light;
     --page: #f9f9f9; --surface: #ffffff; --text: #191919; --text2: #666666;
     --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10);
-    --series: #257de0; --good: #0aac23; --critical: #dc3c3d; --warning: #fbb315;
+    --series: #257de0; --envoye: #e8710a; --good: #0aac23; --critical: #dc3c3d; --warning: #fbb315;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       color-scheme: dark;
       --page: #0b0b0b; --surface: #191919; --text: #efefef; --text2: #9c9c9c;
       --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10);
-      --series: #338ced;
+      --series: #338ced; --envoye: #f5862b;
     }
   }
   * { box-sizing: border-box; }
@@ -39,6 +39,9 @@
   .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
   .seg button { font: inherit; color: var(--text2); background: none; border: 0; padding: 6px 12px; cursor: pointer; }
   .seg button[aria-pressed="true"] { background: var(--series); color: #fff; }
+  #legende { display: flex; gap: 16px; color: var(--text2); font-size: 12px; margin-bottom: 4px; }
+  #legende[hidden] { display: none; }
+  #legende i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
   #graphe { position: relative; }
   svg { display: block; width: 100%; }
   svg text { fill: var(--text2); font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -75,6 +78,10 @@
         <button data-vue="densite" aria-pressed="false">Densité de score</button>
       </div>
     </div>
+    <div id="legende" hidden>
+      <span><i style="background:var(--series)"></i>Score non envoyé ou refusé</span>
+      <span><i style="background:var(--envoye)"></i>Score envoyé</span>
+    </div>
     <div id="graphe"><div id="bulle"></div><div id="svg"></div></div>
   </section>
 
@@ -93,8 +100,9 @@ const SOURCE = "data/runs.jsonl", SOURCE_JS = "data/runs.js";
 const PERIODE_MS = 3000;
 const NS = "http://www.w3.org/2000/svg";
 let runs = [], vue = location.hash === "#densite" ? "densite" : "chrono", signature = "";
-// Une partie compte dans les graphiques si elle a un score et que son envoi n'a pas échoué
-const estNotee = r => typeof r.score === "number" && r.statut !== "erreur";
+// Partie terminée = partie qui a un score, que celui-ci ait été envoyé ou non
+const estNotee = r => typeof r.score === "number";
+const estEnvoyee = r => estNotee(r) && r.statut === "ok";
 
 const $ = id => document.getElementById(id);
 const fmtDate = d => d.toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
@@ -158,15 +166,12 @@ function dessiner() { tuiles(); graphe(); table(); }
 function tuiles() {
   const notes = runs.filter(estNotee);
   const scores = notes.map(r => r.score);
-  const envoyes = runs.filter(r => r.statut === "ok").length;
-  const tentes = runs.filter(r => r.statut !== "non_envoye").length;
   const dernier = runs[runs.length - 1];
   const moy = scores.length ? scores.reduce((a, b) => a + b, 0) / scores.length : null;
   const data = [
-    ["Exécutions", fmtNb(runs.length), new Set(runs.map(r => r.lot_id).filter(Boolean)).size + " lot(s) parallèle(s)"],
+    ["Parties terminées", fmtNb(notes.length), runs.length ? `sur ${fmtNb(runs.length)} lancements (${fmtNb(100 * notes.length / runs.length)} %)` : "aucun lancement"],
     ["Meilleur score", fmtNb(scores.length ? Math.max(...scores) : null), "minimum " + fmtNb(scores.length ? Math.min(...scores) : null)],
-    ["Score moyen", fmtNb(moy, 1), scores.length + " partie(s) notée(s)"],
-    ["Scores envoyés", tentes ? fmtNb(100 * envoyes / tentes) + " %" : "–", `${envoyes} sur ${tentes} tentative(s)`],
+    ["Score moyen", fmtNb(moy, 1), "sur les parties terminées"],
     ["Dernière exécution", dernier ? fmtNb(dernier.score) : "–", dernier ? fmtDate(dernier.date) : "aucune"],
   ];
   const zone = $("tuiles");
@@ -199,8 +204,9 @@ function graphe() {
   bulle(null);
   $("titre").textContent = vue === "chrono" ? "Score par exécution" : "Répartition des scores";
   $("soustitre").textContent = vue === "chrono"
-    ? "Chaque point est une partie (hors envois en erreur), dans l'ordre chronologique"
-    : "Nombre de parties par tranche de score (hors envois en erreur)";
+    ? "Chaque point est une partie terminée, dans l'ordre chronologique"
+    : "Nombre de parties terminées pour chaque score";
+  $("legende").hidden = !notes.some(estEnvoyee);
   if (!notes.length) {
     const v = document.createElement("div"); v.className = "vide";
     v.textContent = "Aucune partie enregistrée pour l'instant. Lance « python launch_one_game.py » ou « python launch_multiple_games.py ».";
@@ -233,9 +239,10 @@ function graphe() {
     svg.append(el("text", { x: m.g + lw / 2, y: H - 4, "text-anchor": "middle" }, "Date d'exécution (ordre chronologique)"));
     const r = notes.length > 400 ? 2.5 : notes.length > 120 ? 3.5 : 4.5;
     const pts = notes.map((n, i) => {
-      const c = el("circle", { cx: x(i), cy: y(n.score), r, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": r > 3 ? 2 : 1 });
+      const c = el("circle", { cx: x(i), cy: y(n.score), r, fill: estEnvoyee(n) ? "var(--envoye)" : "var(--series)", stroke: "var(--surface)", "stroke-width": r > 3 ? 2 : 1 });
       svg.append(c); return c;
     });
+    notes.forEach((n, i) => { if (estEnvoyee(n)) svg.append(pts[i]); }); // scores envoyés au premier plan
     let actif = -1;
     const cible = el("rect", { x: m.g, y: m.h, width: lw, height: lh, fill: "transparent" });
     svg.append(cible);
@@ -246,30 +253,40 @@ function graphe() {
       if (actif >= 0) pts[actif].setAttribute("r", r);
       actif = best; pts[best].setAttribute("r", r + 2);
       const n = notes[best];
-      bulle(ligneBulle(fmtNb(n.score) + " points", fmtDate(n.date), n.nom, n.score_cible != null ? "score visé : " + fmtNb(n.score_cible) : "",
+      bulle(ligneBulle(fmtNb(n.score) + " points", fmtDate(n.date), n.nom, estEnvoyee(n) ? "score envoyé" : "", n.score_cible != null ? "score visé : " + fmtNb(n.score_cible) : "",
         n.nb_taupes != null ? `${n.nb_bonnes} bonnes taupes sur ${n.nb_taupes}` : "", n.rang ? "rang " + n.rang : "", n.lot_id),
         x(best) * b.width / W, y(n.score) * b.height / H);
     });
     cible.addEventListener("mouseleave", () => { if (actif >= 0) pts[actif].setAttribute("r", r); actif = -1; bulle(null); });
   } else {
     const sc = notes.map(r => r.score), min = Math.min(...sc), max = Math.max(...sc);
-    const pas = Math.max(1, Math.round(graduations(min, max, 24).pas));
-    const bas = Math.floor(min / pas) * pas, nb = Math.floor((max - bas) / pas) + 1;
-    const classes = Array.from({ length: nb }, (_, i) => ({ de: bas + i * pas, n: 0 }));
-    for (const s of sc) classes[Math.floor((s - bas) / pas)].n++;
+    // Une barre par score, de 10 en 10 (de 5 en 5 si des mauvaises taupes ont donné des scores en 5)
+    const pas = sc.every(v => v % 10 === 0) ? 10 : 5;
+    const nb = Math.round((max - min) / pas) + 1;
+    const classes = Array.from({ length: nb }, (_, i) => ({ score: min + i * pas, n: 0, envoyes: 0 }));
+    for (const r of notes) {
+      const c = classes[Math.round((r.score - min) / pas)];
+      c.n++; if (estEnvoyee(r)) c.envoyes++;
+    }
     const g = graduations(0, Math.max(...classes.map(c => c.n)), 5);
     g.t = g.t.filter(v => Number.isInteger(v));
     const y = v => m.h + lh - v / g.haut * lh;
     const lb = lw / nb, x = i => m.g + i * lb;
-    const nomClasse = c => pas === 1 ? fmtNb(c.de) : `${fmtNb(c.de)} à ${fmtNb(c.de + pas - 1)}`;
     axeY(g, y, "Nombre de parties");
-    const saut = Math.ceil(nb / Math.max(1, Math.floor(lw / 70)));
+    const saut = Math.ceil(nb / Math.max(1, Math.floor(lw / 34)));
     classes.forEach((c, i) => {
-      if (i % saut === 0) svg.append(el("text", { x: x(i) + lb / 2, y: H - m.b + 18, "text-anchor": "middle" }, fmtNb(c.de)));
+      if (i % saut === 0) svg.append(el("text", { x: x(i) + lb / 2, y: H - m.b + 18, "text-anchor": "middle" }, fmtNb(c.score)));
       if (c.n) {
-        const x0 = x(i) + 1, x1 = x(i) + lb - 1, y0 = y(c.n), yb = m.h + lh, rr = Math.min(4, (x1 - x0) / 2, yb - y0);
-        const barre = el("path", { fill: "var(--series)",
-          d: `M${x0},${yb}V${y0 + rr}Q${x0},${y0} ${x0 + rr},${y0}H${x1 - rr}Q${x1},${y0} ${x1},${y0 + rr}V${yb}Z` });
+        const lg = Math.min(lb - 2, 60), x0 = x(i) + (lb - lg) / 2, x1 = x0 + lg;
+        const y0 = y(c.n), yb = m.h + lh, rr = Math.min(4, lg / 2, yb - y0);
+        const barre = el("g");
+        barre.append(el("path", { fill: c.envoyes ? "var(--envoye)" : "var(--series)",
+          d: `M${x0},${yb}V${y0 + rr}Q${x0},${y0} ${x0 + rr},${y0}H${x1 - rr}Q${x1},${y0} ${x1},${y0 + rr}V${yb}Z` }));
+        // Part non envoyée en bleu, en bas de la barre ; le haut reste orange
+        if (c.envoyes && c.n > c.envoyes) {
+          const ys = y(c.n - c.envoyes);
+          barre.append(el("rect", { x: x0, y: ys, width: lg, height: yb - ys, fill: "var(--series)" }));
+        }
         svg.append(barre);
         c.barre = barre;
       }
@@ -277,14 +294,14 @@ function graphe() {
       zoneSurvol.addEventListener("mousemove", () => {
         if (c.barre) c.barre.setAttribute("opacity", 0.75);
         const b = svg.getBoundingClientRect();
-        bulle(ligneBulle(`${fmtNb(c.n)} partie${c.n > 1 ? "s" : ""}`, "score " + nomClasse(c),
+        bulle(ligneBulle(`${fmtNb(c.n)} partie${c.n > 1 ? "s" : ""}`, "score " + fmtNb(c.score), c.envoyes ? `dont ${fmtNb(c.envoyes)} envoyée${c.envoyes > 1 ? "s" : ""}` : "",
           fmtNb(100 * c.n / sc.length, 1) + " % des parties"), (x(i) + lb / 2) * b.width / W, y(c.n) * b.height / H);
       });
       zoneSurvol.addEventListener("mouseleave", () => { if (c.barre) c.barre.setAttribute("opacity", 1); bulle(null); });
       svg.append(zoneSurvol);
     });
     svg.append(el("line", { x1: m.g, x2: W - m.d, y1: m.h + lh, y2: m.h + lh, stroke: "var(--axis)" }));
-    svg.append(el("text", { x: m.g + lw / 2, y: H - 4, "text-anchor": "middle" }, "Score" + (pas > 1 ? ` (tranches de ${fmtNb(pas)})` : "")));
+    svg.append(el("text", { x: m.g + lw / 2, y: H - 4, "text-anchor": "middle" }, "Score"));
   }
   zone.replaceChildren(svg);
 }
